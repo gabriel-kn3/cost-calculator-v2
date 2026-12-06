@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `markup_enabled` integer DEFAULT false NOT NULL;
