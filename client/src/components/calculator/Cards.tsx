@@ -13,12 +13,12 @@
 import { Card } from "@/components/ui/card";
 import { NumericInput } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { draft, type DraftState } from "@/lib/draft";
+import { draft, sameFees, type DraftState } from "@/lib/draft";
 import { money, round2, toNumber } from "@shared/money";
 import { formatDuration } from "@shared/duration";
 import { laborCost } from "@shared/costMath";
 import { DurationInput } from "./DurationInput";
-import type { Totals, PricingMode } from "@shared/types";
+import type { Totals, PricingMode, Fee } from "@shared/types";
 import { impliedProfitPercent, multiplierSalePrice, toMultiplier } from "@shared/pricing";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +78,32 @@ function Line({
   );
 }
 
-export function TotalsCard({ totals, taxPercent }: { totals: Totals; taxPercent: string }) {
+const feePercent = (fees: Fee[]) =>
+  round2(fees.reduce((a, f) => a + toNumber(f.percentage), 0));
+
+/** "11.5% tax, no fees" -- for the saved-vs-current notice. */
+const describeTaxAndFees = (tax: unknown, fees: Fee[]) =>
+  `${toNumber(tax)}% tax, ${fees.length ? `${feePercent(fees)}% fees` : "no fees"}`;
+
+export function TotalsCard({
+  state,
+  totals,
+  current,
+}: {
+  state: DraftState;
+  totals: Totals;
+  /** Current Settings tax and fees; null while Settings load. */
+  current: { taxPercent: number; fees: Fee[] } | null;
+}) {
+  const feePct = feePercent(state.fees);
+  // A saved product keeps the tax and fees it was priced with. Say so when
+  // they differ from Settings, rather than silently showing an old rate.
+  const outdated =
+    !!state.activeProductId &&
+    !!current &&
+    (toNumber(state.taxPercent) !== toNumber(current.taxPercent) ||
+      !sameFees(state.fees, current.fees));
+
   return (
     <Card className="p-5">
       <h3 className="text-sm font-semibold">Totals</h3>
@@ -90,10 +115,27 @@ export function TotalsCard({ totals, taxPercent }: { totals: Totals; taxPercent:
         <div className="mt-1 border-t border-card-border pt-2">
           <Line label="Sub-Total" value={money(totals.subTotal)} strong />
         </div>
-        <Line label="Product Fees" value={money(totals.productFees)} strong />
-        <Line label={`Tax (${taxPercent}%)`} value={money(totals.tax)} strong />
+        {state.fees.length > 0 ? (
+          <Line label={`Product Fees (${feePct}%)`} value={money(totals.productFees)} strong />
+        ) : null}
+        <Line label={`Tax (${toNumber(state.taxPercent)}%)`} value={money(totals.tax)} strong />
         <Line label="Total" value={money(totals.total)} strong underline />
       </div>
+      {outdated && current ? (
+        <div className="mt-4 rounded-md border border-warning-border bg-warning-muted px-3 py-2 text-xs">
+          <p>
+            Saved with {describeTaxAndFees(state.taxPercent, state.fees)}. Settings now:{" "}
+            {describeTaxAndFees(current.taxPercent, current.fees)}.
+          </p>
+          <button
+            type="button"
+            className="mt-1.5 font-medium underline underline-offset-2"
+            onClick={() => draft.useCurrentTaxAndFees(current)}
+          >
+            Use current settings
+          </button>
+        </div>
+      ) : null}
     </Card>
   );
 }
@@ -135,6 +177,7 @@ export function PricingModeToggle({
 function MultiplierProfits({ state, totals }: { state: DraftState; totals: Totals }) {
   const cost = round2(toNumber(totals.total));
   const m = toMultiplier(state.materialMultiplier);
+  // Labor's multiplier is hidden for now; a stored value still applies.
   const l = toMultiplier(state.laborMultiplier);
   const price = multiplierSalePrice(totals, m, l);
   const profitAmt = round2(price - cost);
@@ -143,25 +186,14 @@ function MultiplierProfits({ state, totals }: { state: DraftState; totals: Total
 
   return (
     <>
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="material-mult">Materials ×</Label>
-          <NumericInput
-            id="material-mult"
-            value={state.materialMultiplier}
-            onChange={(e) => draft.setField("materialMultiplier", e.target.value)}
-            placeholder="3"
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="labor-mult">Labor ×</Label>
-          <NumericInput
-            id="labor-mult"
-            value={state.laborMultiplier}
-            onChange={(e) => draft.setField("laborMultiplier", e.target.value)}
-            placeholder="1"
-          />
-        </div>
+      <div className="mt-4 flex flex-col gap-1.5">
+        <Label htmlFor="material-mult">Materials ×</Label>
+        <NumericInput
+          id="material-mult"
+          value={state.materialMultiplier}
+          onChange={(e) => draft.setField("materialMultiplier", e.target.value)}
+          placeholder="3"
+        />
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2 border-t border-card-border pt-3">
@@ -202,18 +234,38 @@ function MultiplierProfits({ state, totals }: { state: DraftState; totals: Total
   );
 }
 
-export function ProfitsCard({ state, totals }: { state: DraftState; totals: Totals }) {
+export function ProfitsCard({
+  state,
+  totals,
+  markupEnabled,
+  defaultMaterialMultiplier,
+}: {
+  state: DraftState;
+  totals: Totals;
+  /** Settings: offer % markup at all. */
+  markupEnabled: boolean;
+  /** Settings default, used when an older product switches to multiplier. */
+  defaultMaterialMultiplier: number;
+}) {
+  // With markup switched off there is one rule and no switch -- except for a
+  // product already priced by %, which must be able to move to multiplier.
+  const showToggle = markupEnabled || state.pricingMode === "percent";
   return (
     <Card className="p-5">
       <h3 className="text-sm font-semibold">Profits</h3>
       <p className="mt-0.5 text-xs text-muted-foreground">
         {state.pricingMode === "multiplier"
-          ? "Price = materials × N + labor × N, tax and fees at cost"
+          ? "Price = materials × N + labor, tax and fees at cost"
           : "Adjust margin or target price — they stay in sync"}
       </p>
-      <div className="mt-3">
-        <PricingModeToggle value={state.pricingMode} onChange={(m) => draft.setPricingMode(m)} />
-      </div>
+      {showToggle ? (
+        <div className="mt-3">
+          <PricingModeToggle
+            value={state.pricingMode}
+            onChange={(m) => draft.setPricingMode(m, defaultMaterialMultiplier)}
+          />
+        </div>
+      ) : null}
       {state.pricingMode === "multiplier" ? (
         <MultiplierProfits state={state} totals={totals} />
       ) : (

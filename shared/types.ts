@@ -90,6 +90,7 @@ export interface Settings {
   pricingMode: PricingMode;
   materialMultiplier: number;
   laborMultiplier: number;
+  markupEnabled: boolean;
   currency: string;
   currencySymbol: string;
   locale: string;

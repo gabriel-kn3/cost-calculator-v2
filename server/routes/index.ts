@@ -467,6 +467,7 @@ export function createApiRouter(store: DataStore, auth: Auth): Router {
             pricingMode: z.enum(["percent", "multiplier"]).optional(),
             materialMultiplier: num.optional(),
             laborMultiplier: num.optional(),
+            markupEnabled: z.boolean().optional(),
             currency: z.string().optional(),
             currencySymbol: z.string().optional(),
             locale: z.string().optional(),

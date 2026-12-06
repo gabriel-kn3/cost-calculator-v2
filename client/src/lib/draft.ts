@@ -140,6 +140,13 @@ export function buildSavePayload(s: DraftState): Partial<WireProduct> {
   };
 }
 
+/** Same fees in the same order, compared by name and rate. */
+export function sameFees(a: Fee[], b: Fee[]): boolean {
+  const key = (fs: Fee[]) =>
+    JSON.stringify(fs.map((f) => [f.serviceName ?? "", toNumber(f.percentage)]));
+  return key(a) === key(b);
+}
+
 export function signatureOf(s: DraftState): string {
   return JSON.stringify(buildSavePayload(s));
 }
@@ -351,16 +358,41 @@ export const draft = {
   },
 
   /**
-   * Switches pricing rule. Leaving multiplier mode carries its price over as
-   * a typed price, so the number on screen does not jump.
+   * Keeps an UNSAVED draft's tax and fees equal to current Settings. Neither
+   * is editable on the calculator, so there is no user work to protect --
+   * and a draft started before a Settings change would otherwise keep
+   * showing the old rate. A draft bound to a saved product is left alone:
+   * that product keeps what it was priced with (see TotalsCard's notice).
    */
-  setPricingMode(mode: PricingMode) {
+  syncTaxAndFees(current: { taxPercent: number; fees: Fee[] }) {
+    if (state.activeProductId) return;
+    const tax = String(current.taxPercent);
+    if (tax === state.taxPercent && sameFees(current.fees, state.fees)) return;
+    set({ taxPercent: tax, fees: current.fees });
+  },
+
+  /** Explicit opt-in for a saved product: reprice with today's tax and fees. */
+  useCurrentTaxAndFees(current: { taxPercent: number; fees: Fee[] }) {
+    set({ taxPercent: String(current.taxPercent), fees: current.fees });
+  },
+
+  /**
+   * Switches pricing rule. Leaving multiplier mode carries its price over as
+   * a typed price, so the number on screen does not jump. Entering it from a
+   * product that never had a multiplier (stored as 1) starts at the Settings
+   * default rather than "×1", which would price at cost.
+   */
+  setPricingMode(mode: PricingMode, defaultMaterialMultiplier = 3) {
     if (mode === state.pricingMode) return;
     if (mode === "percent") {
       const { salePrice, profitPercent } = effectivePricing(state);
       set({ pricingMode: mode, salePrice: String(salePrice), profitPercent: String(profitPercent) });
     } else {
-      set({ pricingMode: mode });
+      const start =
+        toMultiplier(state.materialMultiplier) === 1
+          ? String(defaultMaterialMultiplier)
+          : state.materialMultiplier;
+      set({ pricingMode: mode, materialMultiplier: start });
     }
   },
 };

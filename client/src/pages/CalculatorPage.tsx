@@ -75,6 +75,23 @@ export default function CalculatorPage() {
     });
   }, [settings.data, pristine]);
 
+  // Current Settings tax and fees, as the draft stores them.
+  const currentTaxAndFees = useMemo(() => {
+    const s = settings.data;
+    if (!s) return null;
+    return {
+      taxPercent: s.settings.taxPercent,
+      fees: s.fees
+        .filter((f) => f.enabled)
+        .map((f) => ({ serviceName: f.label, percentage: f.percentage })),
+    };
+  }, [settings.data]);
+
+  // An unsaved draft always shows today's tax and fees (see syncTaxAndFees).
+  useEffect(() => {
+    if (currentTaxAndFees) draft.syncTaxAndFees(currentTaxAndFees);
+  }, [currentTaxAndFees, state.activeProductId]);
+
   const rows = state.rowOrder.map((id) => state.rowsById[id]).filter(Boolean) as DraftState["rowsById"][string][];
 
   const totals = useMemo(() => draftTotals(state), [state]);
@@ -292,8 +309,13 @@ export default function CalculatorPage() {
           last card. */}
       <div className="grid gap-4 pb-20 lg:grid-cols-3 lg:pb-0">
         <LaborCard state={state} />
-        <TotalsCard totals={totals} taxPercent={state.taxPercent} />
-        <ProfitsCard state={state} totals={totals} />
+        <TotalsCard state={state} totals={totals} current={currentTaxAndFees} />
+        <ProfitsCard
+          state={state}
+          totals={totals}
+          markupEnabled={settings.data?.settings.markupEnabled ?? false}
+          defaultMaterialMultiplier={settings.data?.settings.materialMultiplier ?? 3}
+        />
       </div>
 
       {/* Mobile: the number you are steering toward stays on screen while you

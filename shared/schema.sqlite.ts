@@ -136,6 +136,11 @@ export const settings = sqliteTable("settings", {
   pricingMode: text("pricing_mode", { enum: ["percent", "multiplier"] }).notNull().default("multiplier"),
   materialMultiplier: real("material_multiplier").notNull().default(3),
   laborMultiplier: real("labor_multiplier").notNull().default(1),
+  /**
+   * Offer the % markup rule at all. Off by default so the Profits card shows
+   * one rule, not two. Products already priced by % still open in % mode.
+   */
+  markupEnabled: integer("markup_enabled", { mode: "boolean" }).notNull().default(false),
   currency: text("currency").notNull().default("USD"),
   currencySymbol: text("currency_symbol").notNull().default("$"),
   locale: text("locale").notNull().default("en-US"),

@@ -31,6 +31,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, NumericInput } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { useSettings, keys } from "@/lib/queries";
@@ -103,6 +104,7 @@ function PricingSection({ settings }: { settings: Settings }) {
     pricingMode: settings.pricingMode,
     materialMultiplier: String(settings.materialMultiplier),
     laborMultiplier: String(settings.laborMultiplier),
+    markupEnabled: settings.markupEnabled,
   });
   const [saving, setSaving] = useState(false);
 
@@ -115,6 +117,7 @@ function PricingSection({ settings }: { settings: Settings }) {
       pricingMode: settings.pricingMode,
       materialMultiplier: String(settings.materialMultiplier),
       laborMultiplier: String(settings.laborMultiplier),
+      markupEnabled: settings.markupEnabled,
     });
   }, [settings]);
 
@@ -125,7 +128,8 @@ function PricingSection({ settings }: { settings: Settings }) {
     form.profitPercent !== String(settings.profitPercent) ||
     form.pricingMode !== settings.pricingMode ||
     form.materialMultiplier !== String(settings.materialMultiplier) ||
-    form.laborMultiplier !== String(settings.laborMultiplier);
+    form.laborMultiplier !== String(settings.laborMultiplier) ||
+    form.markupEnabled !== settings.markupEnabled;
 
   const save = async () => {
     setSaving(true);
@@ -135,9 +139,10 @@ function PricingSection({ settings }: { settings: Settings }) {
         taxPercent: toNumber(form.taxPercent),
         taxBasis: form.taxBasis,
         profitPercent: toNumber(form.profitPercent),
-        pricingMode: form.pricingMode,
+        // With % markup switched off, multiplier is the only rule there is.
+        pricingMode: form.markupEnabled ? form.pricingMode : "multiplier",
         materialMultiplier: toMultiplier(form.materialMultiplier),
-        laborMultiplier: toMultiplier(form.laborMultiplier),
+        markupEnabled: form.markupEnabled,
       });
       await qc.invalidateQueries({ queryKey: keys.settings });
       toast.success("Pricing defaults saved. Saved products keep their own values.");
@@ -157,9 +162,10 @@ function PricingSection({ settings }: { settings: Settings }) {
   const marginPct = price > 0 ? round2((kept / price) * 100) : 0;
 
   // Same idea for the multiplier rule: $20 materials + $20 labor, no tax.
+  // Labor is at cost for now (its multiplier is hidden and stays 1).
   const mM = toMultiplier(form.materialMultiplier);
-  const mL = toMultiplier(form.laborMultiplier);
-  const mPrice = multiplierSalePrice({ materials: 20, labor: 20, total: 40 }, mM, mL);
+  const mPrice = multiplierSalePrice({ materials: 20, labor: 20, total: 40 }, mM, 1);
+  const mode = form.markupEnabled ? form.pricingMode : "multiplier";
 
   return (
     <Section
@@ -214,32 +220,39 @@ function PricingSection({ settings }: { settings: Settings }) {
             ))}
           </div>
         </div>
-        <div className="flex flex-col gap-1.5 sm:col-span-2">
-          <Label>Default pricing rule</Label>
-          <PricingModeToggle
-            value={form.pricingMode}
-            onChange={(m) => setForm({ ...form, pricingMode: m })}
+        <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3 sm:col-span-2">
+          <Switch
+            className="mt-0.5"
+            checked={form.markupEnabled}
+            onCheckedChange={(on) => setForm({ ...form, markupEnabled: on })}
+            aria-label="Offer % markup pricing"
           />
-        </div>
-        {form.pricingMode === "multiplier" ? (
-          <>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="s-mat-mult">Materials multiplier (×)</Label>
-              <NumericInput
-                id="s-mat-mult"
-                value={form.materialMultiplier}
-                onChange={(e) => setForm({ ...form, materialMultiplier: e.target.value })}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="s-lab-mult">Labor multiplier (×)</Label>
-              <NumericInput
-                id="s-lab-mult"
-                value={form.laborMultiplier}
-                onChange={(e) => setForm({ ...form, laborMultiplier: e.target.value })}
-              />
-            </div>
-          </>
+          <span>
+            <span className="block text-sm">Offer % markup pricing</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              Off: the calculator prices by the materials multiplier only. Products already priced
+              by % markup still open that way.
+            </span>
+          </span>
+        </label>
+        {form.markupEnabled ? (
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <Label>Default pricing rule</Label>
+            <PricingModeToggle
+              value={form.pricingMode}
+              onChange={(m) => setForm({ ...form, pricingMode: m })}
+            />
+          </div>
+        ) : null}
+        {mode === "multiplier" ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="s-mat-mult">Materials multiplier (×)</Label>
+            <NumericInput
+              id="s-mat-mult"
+              value={form.materialMultiplier}
+              onChange={(e) => setForm({ ...form, materialMultiplier: e.target.value })}
+            />
+          </div>
         ) : (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="s-profit">Default profit markup (%)</Label>
@@ -253,10 +266,10 @@ function PricingSection({ settings }: { settings: Settings }) {
       </div>
 
       <p className="mt-4 rounded-md border border-blush-border bg-blush-bg px-3 py-2 text-xs text-blush-fg">
-        {form.pricingMode === "multiplier" ? (
+        {mode === "multiplier" ? (
           <>
             With {money(20)} of materials and {money(20)} of labor: {money(20)} × {mM} +{" "}
-            {money(20)} × {mL} = {money(mPrice)}. Tax and fees are added at cost on top. A
+            {money(20)} labor = {money(mPrice)}. Labor, tax and fees are added at cost. A
             multiplier of 1 means no markup.
           </>
         ) : (
@@ -308,12 +321,10 @@ function FeesSection({ fees }: { fees: FeeRecord[] }) {
       <ul className="flex flex-col gap-2">
         {fees.map((fee) => (
           <li key={fee.id} className="flex items-center gap-2 rounded-md border border-border p-2">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
+            <Switch
               checked={fee.enabled}
               aria-label={`${fee.label} enabled`}
-              onChange={(e) => void saveFee({ ...fee, enabled: e.target.checked })}
+              onCheckedChange={(on) => void saveFee({ ...fee, enabled: on })}
             />
             <Input
               value={fee.label}
