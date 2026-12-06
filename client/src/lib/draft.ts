@@ -12,9 +12,15 @@
  * Unlike v2, the draft survives a refresh (localStorage autosave).
  */
 import { useSyncExternalStore } from "react";
-import type { Fee } from "@shared/costMath";
+import { totalCost, type Fee, type Totals } from "@shared/costMath";
 import type { WireProduct } from "@shared/types";
 import { toNumber } from "@shared/money";
+import {
+  impliedProfitPercent,
+  multiplierSalePrice,
+  toMultiplier,
+  type PricingMode,
+} from "@shared/pricing";
 
 export interface DraftRow {
   rowId: string;
@@ -38,6 +44,10 @@ export interface DraftState {
   salePrice: string;
   profitPercent: string;
   fees: Fee[];
+  /** How the sale price is suggested -- see shared/pricing.ts. */
+  pricingMode: PricingMode;
+  materialMultiplier: string;
+  laborMultiplier: string;
   rowsById: Record<string, DraftRow>;
   rowOrder: string[];
   /**
@@ -64,10 +74,39 @@ export const INITIAL: DraftState = {
     { serviceName: "Shopify", percentage: 2.9 },
     { serviceName: "Credit Card", percentage: 2.9 },
   ],
+  // "percent", NOT the new default: this is also the fallback for drafts
+  // autosaved before pricing modes existed, and for products saved before
+  // them. Those must keep v2 pricing. Settings switch a pristine draft over.
+  pricingMode: "percent",
+  materialMultiplier: "1",
+  laborMultiplier: "1",
   rowsById: {},
   rowOrder: [],
   savedSignature: null,
 };
+
+/** The frozen cost math over a draft. Shared by the screen and Save. */
+export function draftTotals(s: DraftState): Totals {
+  const rows = s.rowOrder.map((id) => s.rowsById[id]).filter(Boolean) as DraftRow[];
+  return totalCost(
+    { rows, workedHours: s.workedHours, laborRate: s.laborRate, additionalFees: s.fees },
+    { taxPercent: s.taxPercent, taxBasis: "subtotal", salePrice: s.salePrice },
+  );
+}
+
+/**
+ * Sale price and profit % as they will be stored. In multiplier mode both
+ * are derived from the formula every time, so the price always follows the
+ * materials -- there is no stale typed-in price to forget about.
+ */
+export function effectivePricing(s: DraftState): { salePrice: number; profitPercent: number } {
+  if (s.pricingMode !== "multiplier") {
+    return { salePrice: toNumber(s.salePrice), profitPercent: toNumber(s.profitPercent) };
+  }
+  const totals = draftTotals(s);
+  const salePrice = multiplierSalePrice(totals, s.materialMultiplier, s.laborMultiplier);
+  return { salePrice, profitPercent: impliedProfitPercent(totals.total, salePrice) };
+}
 
 /**
  * The exact payload Save sends. Shared by the Save button and the change
@@ -76,6 +115,7 @@ export const INITIAL: DraftState = {
  */
 export function buildSavePayload(s: DraftState): Partial<WireProduct> {
   const rows = s.rowOrder.map((id) => s.rowsById[id]).filter(Boolean) as DraftRow[];
+  const pricing = effectivePricing(s);
   return {
     name: s.name.trim(),
     notes: s.notes,
@@ -83,8 +123,11 @@ export function buildSavePayload(s: DraftState): Partial<WireProduct> {
     labor_rate: toNumber(s.laborRate),
     tax_percent: toNumber(s.taxPercent),
     tax_basis: "subtotal",
-    profit_percent: toNumber(s.profitPercent),
-    sale_price: toNumber(s.salePrice),
+    profit_percent: pricing.profitPercent,
+    sale_price: pricing.salePrice,
+    pricing_mode: s.pricingMode,
+    material_multiplier: toMultiplier(s.materialMultiplier),
+    labor_multiplier: toMultiplier(s.laborMultiplier),
     fees: s.fees.map((f) => ({ serviceName: f.serviceName, percentage: toNumber(f.percentage) })),
     materials: rows.map((r) => ({
       material_id: r.materialId,
@@ -248,6 +291,9 @@ export const draft = {
       salePrice: String(p.sale_price ?? 0),
       profitPercent: String(p.profit_percent ?? INITIAL.profitPercent),
       fees: p.fees ?? INITIAL.fees,
+      pricingMode: p.pricing_mode ?? "percent",
+      materialMultiplier: String(p.material_multiplier ?? 1),
+      laborMultiplier: String(p.labor_multiplier ?? 1),
       rowsById,
       rowOrder,
       savedSignature: null,
@@ -283,14 +329,39 @@ export const draft = {
   },
 
   /** Applies server defaults to a pristine draft only -- never clobbers work. */
-  applyDefaults(d: { laborRate: number; taxPercent: number; profitPercent: number; fees: Fee[] }) {
+  applyDefaults(d: {
+    laborRate: number;
+    taxPercent: number;
+    profitPercent: number;
+    fees: Fee[];
+    pricingMode: PricingMode;
+    materialMultiplier: number;
+    laborMultiplier: number;
+  }) {
     if (draft.isDirty() || state.activeProductId) return;
     set({
       laborRate: String(d.laborRate),
       taxPercent: String(d.taxPercent),
       profitPercent: String(d.profitPercent),
       fees: d.fees,
+      pricingMode: d.pricingMode,
+      materialMultiplier: String(d.materialMultiplier),
+      laborMultiplier: String(d.laborMultiplier),
     });
+  },
+
+  /**
+   * Switches pricing rule. Leaving multiplier mode carries its price over as
+   * a typed price, so the number on screen does not jump.
+   */
+  setPricingMode(mode: PricingMode) {
+    if (mode === state.pricingMode) return;
+    if (mode === "percent") {
+      const { salePrice, profitPercent } = effectivePricing(state);
+      set({ pricingMode: mode, salePrice: String(salePrice), profitPercent: String(profitPercent) });
+    } else {
+      set({ pricingMode: mode });
+    }
   },
 };
 

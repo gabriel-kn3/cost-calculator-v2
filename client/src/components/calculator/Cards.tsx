@@ -18,7 +18,8 @@ import { money, round2, toNumber } from "@shared/money";
 import { formatDuration } from "@shared/duration";
 import { laborCost } from "@shared/costMath";
 import { DurationInput } from "./DurationInput";
-import type { Totals } from "@shared/types";
+import type { Totals, PricingMode } from "@shared/types";
+import { impliedProfitPercent, multiplierSalePrice, toMultiplier } from "@shared/pricing";
 import { cn } from "@/lib/utils";
 
 export function LaborCard({ state }: { state: DraftState }) {
@@ -97,7 +98,132 @@ export function TotalsCard({ totals, taxPercent }: { totals: Totals; taxPercent:
   );
 }
 
+/** Switches between the two pricing rules. Shared by the calculator and Settings. */
+export function PricingModeToggle({
+  value,
+  onChange,
+}: {
+  value: PricingMode;
+  onChange: (m: PricingMode) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label="Pricing rule" className="flex gap-1.5">
+      {(
+        [
+          ["multiplier", "Multiplier"],
+          ["percent", "% markup"],
+        ] as const
+      ).map(([mode, label]) => (
+        <button
+          key={mode}
+          type="button"
+          role="radio"
+          aria-checked={value === mode}
+          onClick={() => onChange(mode)}
+          className={cn(
+            "flex-1 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+            value === mode ? "border-primary bg-primary/10" : "border-border hover:bg-accent",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MultiplierProfits({ state, totals }: { state: DraftState; totals: Totals }) {
+  const cost = round2(toNumber(totals.total));
+  const m = toMultiplier(state.materialMultiplier);
+  const l = toMultiplier(state.laborMultiplier);
+  const price = multiplierSalePrice(totals, m, l);
+  const profitAmt = round2(price - cost);
+  const materialsExtra = round2(totals.materials * (m - 1));
+  const laborExtra = round2(totals.labor * (l - 1));
+
+  return (
+    <>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="material-mult">Materials ×</Label>
+          <NumericInput
+            id="material-mult"
+            value={state.materialMultiplier}
+            onChange={(e) => draft.setField("materialMultiplier", e.target.value)}
+            placeholder="3"
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="labor-mult">Labor ×</Label>
+          <NumericInput
+            id="labor-mult"
+            value={state.laborMultiplier}
+            onChange={(e) => draft.setField("laborMultiplier", e.target.value)}
+            placeholder="1"
+          />
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-card-border pt-3">
+        <div>
+          <div className="section-label">Cost</div>
+          <div className="mt-1 text-sm font-semibold tabular">{money(cost)}</div>
+        </div>
+        <div className="text-center">
+          <div className="section-label">Price</div>
+          <div className="mt-1 text-sm font-semibold tabular">{money(price)}</div>
+        </div>
+        <div className="text-right">
+          <div className="section-label">Profit</div>
+          <div
+            className={cn(
+              "mt-1 text-sm font-semibold tabular",
+              profitAmt < 0 ? "text-destructive" : "text-success",
+            )}
+          >
+            {money(profitAmt)}
+          </div>
+        </div>
+      </div>
+
+      {/* The formula with this product's numbers, so the price is never a
+          mystery. Phrased as "cost plus the markups" rather than summing the
+          Totals lines, because those are rounded separately and can be a
+          cent off the Total (a frozen quirk of costMath). */}
+      <p className="mt-3 text-xs text-muted-foreground tabular">
+        {money(cost)} cost (tax &amp; fees included)
+        {m !== 1 ? ` + ${money(materialsExtra)} for materials ×${m}` : ""}
+        {l !== 1 ? ` + ${money(laborExtra)} for labor ×${l}` : ""} = {money(price)}.
+        {cost > 0 && price > 0
+          ? ` That is a ${impliedProfitPercent(cost, price)}% markup; you keep ${round2((profitAmt / price) * 100)}% of the sale.`
+          : ""}
+      </p>
+    </>
+  );
+}
+
 export function ProfitsCard({ state, totals }: { state: DraftState; totals: Totals }) {
+  return (
+    <Card className="p-5">
+      <h3 className="text-sm font-semibold">Profits</h3>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        {state.pricingMode === "multiplier"
+          ? "Price = materials × N + labor × N, tax and fees at cost"
+          : "Adjust margin or target price — they stay in sync"}
+      </p>
+      <div className="mt-3">
+        <PricingModeToggle value={state.pricingMode} onChange={(m) => draft.setPricingMode(m)} />
+      </div>
+      {state.pricingMode === "multiplier" ? (
+        <MultiplierProfits state={state} totals={totals} />
+      ) : (
+        <PercentProfits state={state} totals={totals} />
+      )}
+    </Card>
+  );
+}
+
+function PercentProfits({ state, totals }: { state: DraftState; totals: Totals }) {
   // Reproduces ProfitsCard.jsx:12-23 exactly, including its use of round2
   // rather than roundMoney.
   const cost = round2(toNumber(totals.total));
@@ -122,12 +248,7 @@ export function ProfitsCard({ state, totals }: { state: DraftState; totals: Tota
   };
 
   return (
-    <Card className="p-5">
-      <h3 className="text-sm font-semibold">Profits</h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        Adjust margin or target price — they stay in sync
-      </p>
-
+    <>
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="profit-pct">Profit %</Label>
@@ -175,6 +296,6 @@ export function ProfitsCard({ state, totals }: { state: DraftState; totals: Tota
           {money(profitAmt)}, which is {round2((profitAmt / displayPrice) * 100)}% of the sale.
         </p>
       ) : null}
-    </Card>
+    </>
   );
 }

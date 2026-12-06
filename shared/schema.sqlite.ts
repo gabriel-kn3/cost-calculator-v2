@@ -68,6 +68,14 @@ export const products = sqliteTable(
     taxBasis: text("tax_basis", { enum: ["subtotal", "sale_price"] }).notNull().default("subtotal"),
     profitPercent: real("profit_percent").notNull().default(0),
     feesJson: text("fees_json").notNull().default("[]"),
+    /**
+     * How the sale price was suggested -- see shared/pricing.ts. Defaults to
+     * "percent" so every product saved before this column existed keeps
+     * exactly the pricing it had.
+     */
+    pricingMode: text("pricing_mode", { enum: ["percent", "multiplier"] }).notNull().default("percent"),
+    materialMultiplier: real("material_multiplier").notNull().default(1),
+    laborMultiplier: real("labor_multiplier").notNull().default(1),
 
     salePrice: real("sale_price").notNull().default(0),
     /** == totals.total. Denormalised so Products can sort by cost in SQL. */
@@ -120,6 +128,14 @@ export const settings = sqliteTable("settings", {
   taxPercent: real("tax_percent").notNull().default(7.5),
   taxBasis: text("tax_basis", { enum: ["subtotal", "sale_price"] }).notNull().default("subtotal"),
   profitPercent: real("profit_percent").notNull().default(20),
+  /**
+   * Default pricing for NEW calculations. Defaults to the materials ×3 rule
+   * on purpose: this is the trial rule for products drafted from now on.
+   * Saved products carry their own mode (products.pricing_mode).
+   */
+  pricingMode: text("pricing_mode", { enum: ["percent", "multiplier"] }).notNull().default("multiplier"),
+  materialMultiplier: real("material_multiplier").notNull().default(3),
+  laborMultiplier: real("labor_multiplier").notNull().default(1),
   currency: text("currency").notNull().default("USD"),
   currencySymbol: text("currency_symbol").notNull().default("$"),
   locale: text("locale").notNull().default("en-US"),

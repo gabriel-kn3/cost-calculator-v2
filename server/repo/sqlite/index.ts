@@ -13,6 +13,7 @@ import { schema } from "../../db.js";
 import { normalizeName, isCommonName } from "../../../shared/normalize.js";
 import { totalCost, type Fee } from "../../../shared/costMath.js";
 import { toNumber } from "../../../shared/money.js";
+import type { PricingMode } from "../../../shared/pricing.js";
 import type {
   Material, MaterialInput, Product, ProductInput, ProductMaterial,
   Settings, FeeRecord, Totals, TaxBasis,
@@ -79,6 +80,9 @@ const toProduct = (r: ProductRow, rows: PmRow[]): Product => ({
   taxBasis: r.taxBasis,
   profitPercent: r.profitPercent,
   fees: safeJson<Fee[]>(r.feesJson, []),
+  pricingMode: r.pricingMode,
+  materialMultiplier: r.materialMultiplier,
+  laborMultiplier: r.laborMultiplier,
   salePrice: r.salePrice,
   cost: r.cost,
   totals: safeJson<Totals>(r.totalsJson, {
@@ -98,7 +102,10 @@ const sameNum = (a: unknown, b: unknown) => Math.abs(toNumber(a, 0) - toNumber(b
 function isUnchanged(
   existing: Product,
   merged: ProductInput,
-  p: { laborRate: number; taxPercent: number; taxBasis: TaxBasis; profitPercent: number; fees: Fee[]; cost: number },
+  p: {
+    laborRate: number; taxPercent: number; taxBasis: TaxBasis; profitPercent: number; fees: Fee[]; cost: number;
+    pricingMode: PricingMode; materialMultiplier: number; laborMultiplier: number;
+  },
 ): boolean {
   if (merged.name !== existing.name) return false;
   if ((merged.notes ?? "") !== existing.notes) return false;
@@ -107,6 +114,9 @@ function isUnchanged(
   if (!sameNum(p.taxPercent, existing.taxPercent)) return false;
   if (p.taxBasis !== existing.taxBasis) return false;
   if (!sameNum(p.profitPercent, existing.profitPercent)) return false;
+  if (p.pricingMode !== existing.pricingMode) return false;
+  if (!sameNum(p.materialMultiplier, existing.materialMultiplier)) return false;
+  if (!sameNum(p.laborMultiplier, existing.laborMultiplier)) return false;
   if (!sameNum(merged.salePrice, existing.salePrice)) return false;
   if (!sameNum(p.cost, existing.cost)) return false;
   if ((merged.active ?? true) !== existing.active) return false;
@@ -176,6 +186,9 @@ export function createSqliteStore(db: Db, sqlite: Database.Database): DataStore 
     return {
       fees, taxPercent, taxBasis,
       profitPercent: input.profitPercent ?? d.profitPercent,
+      pricingMode: input.pricingMode ?? ("percent" as PricingMode),
+      materialMultiplier: toNumber(input.materialMultiplier, 1),
+      laborMultiplier: toNumber(input.laborMultiplier, 1),
       laborRate: input.laborRate ?? d.laborRate,
       totals,
       // An explicit cost wins so imports can preserve historical values that
@@ -350,6 +363,9 @@ export function createSqliteStore(db: Db, sqlite: Database.Database): DataStore 
             taxBasis: p.taxBasis,
             profitPercent: p.profitPercent,
             feesJson: JSON.stringify(p.fees),
+            pricingMode: p.pricingMode,
+            materialMultiplier: p.materialMultiplier,
+            laborMultiplier: p.laborMultiplier,
             salePrice: toNumber(input.salePrice, 0),
             cost: p.cost,
             totalsJson: JSON.stringify(p.totals),
@@ -378,6 +394,9 @@ export function createSqliteStore(db: Db, sqlite: Database.Database): DataStore 
         taxBasis: patch.taxBasis ?? existing.taxBasis,
         profitPercent: patch.profitPercent ?? existing.profitPercent,
         fees: patch.fees ?? existing.fees,
+        pricingMode: patch.pricingMode ?? existing.pricingMode,
+        materialMultiplier: patch.materialMultiplier ?? existing.materialMultiplier,
+        laborMultiplier: patch.laborMultiplier ?? existing.laborMultiplier,
         salePrice: patch.salePrice ?? existing.salePrice,
         cost: patch.cost,
         photos: patch.photos ?? existing.photos,
@@ -413,6 +432,9 @@ export function createSqliteStore(db: Db, sqlite: Database.Database): DataStore 
             taxBasis: p.taxBasis,
             profitPercent: p.profitPercent,
             feesJson: JSON.stringify(p.fees),
+            pricingMode: p.pricingMode,
+            materialMultiplier: p.materialMultiplier,
+            laborMultiplier: p.laborMultiplier,
             salePrice: toNumber(merged.salePrice, 0),
             cost: p.cost,
             totalsJson: JSON.stringify(p.totals),
@@ -466,6 +488,9 @@ export function createSqliteStore(db: Db, sqlite: Database.Database): DataStore 
               taxBasis: p.taxBasis,
               profitPercent: p.profitPercent,
               feesJson: JSON.stringify(p.fees),
+              pricingMode: p.pricingMode,
+              materialMultiplier: p.materialMultiplier,
+              laborMultiplier: p.laborMultiplier,
               salePrice: toNumber(input.salePrice, 0),
               cost: p.cost,
               totalsJson: JSON.stringify(p.totals),

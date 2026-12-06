@@ -115,6 +115,12 @@ const productBody = z
     profit_percent: num.optional(),
     profitPercent: num.optional(),
     fees: z.array(z.object({ serviceName: z.string().optional(), percentage: num })).optional(),
+    pricing_mode: z.enum(["percent", "multiplier"]).optional(),
+    pricingMode: z.enum(["percent", "multiplier"]).optional(),
+    material_multiplier: num.optional(),
+    materialMultiplier: num.optional(),
+    labor_multiplier: num.optional(),
+    laborMultiplier: num.optional(),
     photos: z.array(z.unknown()).optional(),
     active: z.boolean().optional(),
     qty: num.optional(),
@@ -148,6 +154,12 @@ function toProductPatch(body: z.infer<typeof productBody>): Partial<ProductInput
   if (body.tax_basis !== undefined) patch.taxBasis = body.tax_basis;
   if (profitPercent !== undefined) patch.profitPercent = profitPercent;
   if (body.fees !== undefined) patch.fees = body.fees;
+  const pricingMode = body.pricing_mode ?? body.pricingMode;
+  const materialMultiplier = body.material_multiplier ?? body.materialMultiplier;
+  const laborMultiplier = body.labor_multiplier ?? body.laborMultiplier;
+  if (pricingMode !== undefined) patch.pricingMode = pricingMode;
+  if (materialMultiplier !== undefined) patch.materialMultiplier = materialMultiplier;
+  if (laborMultiplier !== undefined) patch.laborMultiplier = laborMultiplier;
   if (salePrice !== undefined) patch.salePrice = salePrice;
   // Only honoured when explicitly supplied -- lets an import preserve a
   // historical cost that today's settings would not reproduce.
@@ -452,6 +464,9 @@ export function createApiRouter(store: DataStore, auth: Auth): Router {
             taxPercent: num.optional(),
             taxBasis: z.enum(["subtotal", "sale_price"]).optional(),
             profitPercent: num.optional(),
+            pricingMode: z.enum(["percent", "multiplier"]).optional(),
+            materialMultiplier: num.optional(),
+            laborMultiplier: num.optional(),
             currency: z.string().optional(),
             currencySymbol: z.string().optional(),
             locale: z.string().optional(),

@@ -38,6 +38,8 @@ import { api } from "@/lib/api";
 import { useTheme } from "@/components/theme-provider";
 import { money, round2, toNumber } from "@shared/money";
 import { salePriceFromProfitPercent } from "@shared/costMath";
+import { multiplierSalePrice, toMultiplier } from "@shared/pricing";
+import { PricingModeToggle } from "@/components/calculator/Cards";
 import { cn } from "@/lib/utils";
 import type { FeeRecord, Settings } from "@shared/types";
 
@@ -98,6 +100,9 @@ function PricingSection({ settings }: { settings: Settings }) {
     taxPercent: String(settings.taxPercent),
     taxBasis: settings.taxBasis,
     profitPercent: String(settings.profitPercent),
+    pricingMode: settings.pricingMode,
+    materialMultiplier: String(settings.materialMultiplier),
+    laborMultiplier: String(settings.laborMultiplier),
   });
   const [saving, setSaving] = useState(false);
 
@@ -107,6 +112,9 @@ function PricingSection({ settings }: { settings: Settings }) {
       taxPercent: String(settings.taxPercent),
       taxBasis: settings.taxBasis,
       profitPercent: String(settings.profitPercent),
+      pricingMode: settings.pricingMode,
+      materialMultiplier: String(settings.materialMultiplier),
+      laborMultiplier: String(settings.laborMultiplier),
     });
   }, [settings]);
 
@@ -114,7 +122,10 @@ function PricingSection({ settings }: { settings: Settings }) {
     form.laborRate !== String(settings.laborRate) ||
     form.taxPercent !== String(settings.taxPercent) ||
     form.taxBasis !== settings.taxBasis ||
-    form.profitPercent !== String(settings.profitPercent);
+    form.profitPercent !== String(settings.profitPercent) ||
+    form.pricingMode !== settings.pricingMode ||
+    form.materialMultiplier !== String(settings.materialMultiplier) ||
+    form.laborMultiplier !== String(settings.laborMultiplier);
 
   const save = async () => {
     setSaving(true);
@@ -124,6 +135,9 @@ function PricingSection({ settings }: { settings: Settings }) {
         taxPercent: toNumber(form.taxPercent),
         taxBasis: form.taxBasis,
         profitPercent: toNumber(form.profitPercent),
+        pricingMode: form.pricingMode,
+        materialMultiplier: toMultiplier(form.materialMultiplier),
+        laborMultiplier: toMultiplier(form.laborMultiplier),
       });
       await qc.invalidateQueries({ queryKey: keys.settings });
       toast.success("Pricing defaults saved. Saved products keep their own values.");
@@ -141,6 +155,11 @@ function PricingSection({ settings }: { settings: Settings }) {
   const price = round2(salePriceFromProfitPercent(example, pct));
   const kept = round2(price - example);
   const marginPct = price > 0 ? round2((kept / price) * 100) : 0;
+
+  // Same idea for the multiplier rule: $20 materials + $20 labor, no tax.
+  const mM = toMultiplier(form.materialMultiplier);
+  const mL = toMultiplier(form.laborMultiplier);
+  const mPrice = multiplierSalePrice({ materials: 20, labor: 20, total: 40 }, mM, mL);
 
   return (
     <Section
@@ -195,19 +214,58 @@ function PricingSection({ settings }: { settings: Settings }) {
             ))}
           </div>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="s-profit">Default profit markup (%)</Label>
-          <NumericInput
-            id="s-profit"
-            value={form.profitPercent}
-            onChange={(e) => setForm({ ...form, profitPercent: e.target.value })}
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <Label>Default pricing rule</Label>
+          <PricingModeToggle
+            value={form.pricingMode}
+            onChange={(m) => setForm({ ...form, pricingMode: m })}
           />
         </div>
+        {form.pricingMode === "multiplier" ? (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="s-mat-mult">Materials multiplier (×)</Label>
+              <NumericInput
+                id="s-mat-mult"
+                value={form.materialMultiplier}
+                onChange={(e) => setForm({ ...form, materialMultiplier: e.target.value })}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="s-lab-mult">Labor multiplier (×)</Label>
+              <NumericInput
+                id="s-lab-mult"
+                value={form.laborMultiplier}
+                onChange={(e) => setForm({ ...form, laborMultiplier: e.target.value })}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="s-profit">Default profit markup (%)</Label>
+            <NumericInput
+              id="s-profit"
+              value={form.profitPercent}
+              onChange={(e) => setForm({ ...form, profitPercent: e.target.value })}
+            />
+          </div>
+        )}
       </div>
 
       <p className="mt-4 rounded-md border border-blush-border bg-blush-bg px-3 py-2 text-xs text-blush-fg">
-        At {pct}%, a {money(example)} product prices at {money(price)} — you keep {money(kept)},
-        which is {marginPct}% of the sale. This is <strong>markup on cost</strong>, not margin.
+        {form.pricingMode === "multiplier" ? (
+          <>
+            With {money(20)} of materials and {money(20)} of labor: {money(20)} × {mM} +{" "}
+            {money(20)} × {mL} = {money(mPrice)}. Tax and fees are added at cost on top. A
+            multiplier of 1 means no markup.
+          </>
+        ) : (
+          <>
+            At {pct}%, a {money(example)} product prices at {money(price)} — you keep{" "}
+            {money(kept)}, which is {marginPct}% of the sale. This is{" "}
+            <strong>markup on cost</strong>, not margin.
+          </>
+        )}
       </p>
     </Section>
   );

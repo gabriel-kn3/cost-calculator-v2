@@ -20,6 +20,9 @@ function product(over: Partial<WireProduct> = {}): WireProduct {
     tax_basis: "subtotal",
     profit_percent: 20,
     fees: [],
+    pricing_mode: "percent",
+    material_multiplier: 1,
+    labor_multiplier: 1,
     totals: { materials: 5.87, labor: 3, subTotal: 8.87, tax: 0.67, productFees: 0.51, total: 10.05 },
     ...over,
   };

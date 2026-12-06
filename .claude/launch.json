@@ -10,6 +10,19 @@
       ],
       "port": 5180,
       "autoPort": false
+    },
+    {
+      "name": "cost-calculator-nowatch",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "cross-env",
+        "NODE_ENV=development",
+        "PORT=5180",
+        "tsx",
+        "server/index.ts"
+      ],
+      "port": 5180,
+      "autoPort": false
     }
   ]
 }

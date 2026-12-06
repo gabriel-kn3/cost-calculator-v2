@@ -30,10 +30,9 @@ import { LineItems } from "@/components/calculator/LineItems";
 import { LaborCard, TotalsCard, ProfitsCard } from "@/components/calculator/Cards";
 import { RichNotesEditor, PlainNotesEditor } from "@/components/notes/NotesEditor";
 import { useIsWideScreen } from "@/hooks/useMediaQuery";
-import { draft, useDraft, buildSavePayload, type DraftState } from "@/lib/draft";
+import { draft, useDraft, buildSavePayload, draftTotals, type DraftState } from "@/lib/draft";
 import { useMaterials, useSettings, useSaveProduct, useProducts } from "@/lib/queries";
 import { normalizeName } from "@shared/normalize";
-import { totalCost } from "@shared/costMath";
 import { money, toNumber } from "@shared/money";
 
 export default function CalculatorPage() {
@@ -55,8 +54,12 @@ export default function CalculatorPage() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Server settings seed a pristine draft only; they never overwrite work
-  // in progress or a loaded product's own snapshot.
+  // in progress or a loaded product's own snapshot. Re-runs when the draft
+  // BECOMES pristine (Clear Draft), which otherwise left the hardcoded
+  // starting values in place until a reload.
+  const pristine = !state.activeProductId && !draft.isDirty();
   useEffect(() => {
+    if (!pristine) return;
     const s = settings.data;
     if (!s) return;
     draft.applyDefaults({
@@ -66,24 +69,15 @@ export default function CalculatorPage() {
       fees: s.fees
         .filter((f) => f.enabled)
         .map((f) => ({ serviceName: f.label, percentage: f.percentage })),
+      pricingMode: s.settings.pricingMode,
+      materialMultiplier: s.settings.materialMultiplier,
+      laborMultiplier: s.settings.laborMultiplier,
     });
-  }, [settings.data]);
+  }, [settings.data, pristine]);
 
   const rows = state.rowOrder.map((id) => state.rowsById[id]).filter(Boolean) as DraftState["rowsById"][string][];
 
-  const totals = useMemo(
-    () =>
-      totalCost(
-        {
-          rows,
-          workedHours: state.workedHours,
-          laborRate: state.laborRate,
-          additionalFees: state.fees,
-        },
-        { taxPercent: state.taxPercent, taxBasis: "subtotal", salePrice: state.salePrice },
-      ),
-    [rows, state.workedHours, state.laborRate, state.fees, state.taxPercent, state.salePrice],
-  );
+  const totals = useMemo(() => draftTotals(state), [state]);
 
   const addCommon = () => {
     const commons = (materials.data ?? []).filter((m) => m.name.includes("*"));

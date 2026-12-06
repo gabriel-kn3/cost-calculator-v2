@@ -11,8 +11,9 @@
  */
 
 import type { TaxBasis, Fee } from "./costMath.js";
+import type { PricingMode } from "./pricing.js";
 
-export type { TaxBasis, Fee };
+export type { TaxBasis, Fee, PricingMode };
 
 // ---------------------------------------------------------------- domain
 
@@ -66,6 +67,9 @@ export interface Product {
   taxBasis: TaxBasis;
   profitPercent: number;
   fees: Fee[];
+  pricingMode: PricingMode;
+  materialMultiplier: number;
+  laborMultiplier: number;
   salePrice: number;
   cost: number;
   totals: Totals;
@@ -83,6 +87,9 @@ export interface Settings {
   taxPercent: number;
   taxBasis: TaxBasis;
   profitPercent: number;
+  pricingMode: PricingMode;
+  materialMultiplier: number;
+  laborMultiplier: number;
   currency: string;
   currencySymbol: string;
   locale: string;
@@ -147,6 +154,9 @@ export interface WireProduct {
   tax_basis: TaxBasis;
   profit_percent: number;
   fees: Fee[];
+  pricing_mode: PricingMode;
+  material_multiplier: number;
+  labor_multiplier: number;
   totals: Totals;
 }
 
@@ -192,6 +202,9 @@ export function productToWire(p: Product): WireProduct {
     tax_basis: p.taxBasis,
     profit_percent: p.profitPercent,
     fees: p.fees,
+    pricing_mode: p.pricingMode,
+    material_multiplier: p.materialMultiplier,
+    labor_multiplier: p.laborMultiplier,
     totals: p.totals,
   };
 }
@@ -227,6 +240,11 @@ export interface ProductInput {
   taxBasis?: TaxBasis;
   profitPercent?: number;
   fees?: Fee[];
+  /** Omitted means "percent" -- never the Settings default -- so imports and
+   *  older clients keep v2 pricing. */
+  pricingMode?: PricingMode;
+  materialMultiplier?: number;
+  laborMultiplier?: number;
   salePrice?: number;
   /** When omitted the server computes it from rows via the frozen math. */
   cost?: number;
